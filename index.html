@@ -141,7 +141,7 @@ summary { cursor: pointer; font-weight: 500; }
       <div class="field">
         <span class="label" id="mode-label">סוג הדוח</span>
         <div class="modes" role="radiogroup" aria-labelledby="mode-label">
-          <label class="mode"><input type="radio" name="mode" id="mode-annual" value="annual" checked> שנתי (קובץ אחד)</label>
+          <label class="mode"><input type="radio" name="mode" id="mode-annual" value="annual" checked> שנתי (שנת תקציב אחת)</label>
           <label class="mode"><input type="radio" name="mode" id="mode-multi" value="multi"> רב שנתי (קובץ לכל שנה)</label>
         </div>
       </div>
@@ -175,6 +175,7 @@ summary { cursor: pointer; font-weight: 500; }
       <div class="chips" id="grants"></div>
       <span class="hint" id="grants-hint">בלי סימון: כל המענקים.</span>
       <div class="warn" id="currency-warning" role="status" hidden></div>
+      <div class="hint" id="overlap-note" role="status" hidden></div>
     </div>
 
     <div class="actions">
@@ -190,7 +191,7 @@ summary { cursor: pointer; font-weight: 500; }
     <p class="hint" style="margin-top:10px">סעיף שאינו ברשימה מסומן בצהוב, ומעל הדוח אפשר לבחור לו שורה. סעיפים שמתחילים ב-7 לא נכנסים לדוח. הסכומים הם "סה"כ ביצוע": בפועל ועוד התחייבויות פתוחות (דרישות רכש, הזמנות רכש ושריונים שעוד לא מומשו), כמו בדוח התקציב של SAP. בפועל נספרים רישומים בפועל (סוג ערך 99), חיובים פנימיים (תקורה, תקורת קמפיין, דמי תקשוב, העברה פנימית לשכר, שירותים פנימיים של האוניברסיטה, החזרי מילואים וטלפוניה) והוצאות שהועברו למענק ("העברת הוצאות"). הסבות מענקים בסוף השנה לא נספרות.</p>
   </details>
   <div class="actions" style="margin-top:24px">
-    <span class="hint" id="version">גרסת הדף: 2026-11-03 14:53 UTC · c27bce6</span>
+    <span class="hint" id="version">גרסת הדף: 2026-11-22 10:01 UTC · 4ed3b46</span>
     <span id="update-box" class="actions" hidden>
       <button type="button" id="update-check">בדיקת עדכון</button>
       <span class="hint" id="update-status" role="status"></span>
@@ -330,6 +331,7 @@ happens on the viewer's computer; no file is sent anywhere.
     budget_items: {
       "4100000": "הכנסות מתרומות",
       "4150000": "הכנסות מתרומות",
+      "4150004": "הכנסות מתרומות",  // friends in England
       "4150022": "הכנסות מתרומות",
       "4320000": "הכנסות מפירות קרנות צמיתות",
       "4400001": "הכנסות ממכירת שירותים",  // royalties from a publisher
@@ -405,10 +407,12 @@ happens on the viewer's computer; no file is sent anywhere.
       "6018003": "כולל תקורת קמפיין",
     },
     // Budget items whose notes name where the money came from, from SAP's text (the donor).
-    item_sources: ["4100000", "4150000", "4510006"],
+    item_sources: ["4100000", "4150000", "4150004", "4510006"],
     // SAP cuts its text at 32 characters; the sources' full names, by the start of their text.
     source_names: {
       "The Sidney & Mildred Edelstein F": "The Sidney & Mildred Edelstein Foundation",
+      "E.O Jeffery Rose": "E.O Jeffery Rose, Jewish Music Research Center (שוחרים - אנגליה)",
+      "E/O Jeffery Rose": "E.O Jeffery Rose, Jewish Music Research Center (שוחרים - אנגליה)",
       "קרן קיימת לישראל": 'קרן קיימת לישראל (קק"ל)',  // its text varies: program, year, advance
       "Edelstein Center For History & P": 'Edelstein Center (הקרן הצמיתה בשוחרי האוניברסיטה בארה"ב)',
     },
@@ -564,7 +568,12 @@ happens on the viewer's computer; no file is sent anywhere.
     item: ["סיווג ממומן", "פריט התחייבות", "commitment item", "funded program"],
     statistical: ["סמן סטטיסטי", "statistical"],
     fiscal_year: ["שנת כספים", "fiscal year"],
-    period: ["תקופת רישום", "posting period"],
+    period: ["תקופת רישום", "תקופה", "posting period"],
+    posting_date: ["תאריך רישום"],
+    // The amounts in the grant's foreign currency (in dollars, in the export a grant of another currency
+    // is taken in), actual and commitments: a different layout of the same export.
+    foreign_actual: ["סכום בפועל במטח"],
+    foreign_commitment: ["סכום התחייבות במטח"],
     date: ["תאריך ערך", "תאריך מסמך", "תאריך רישום", "הוזן בתאריך", "date"],
     description: ["טקסט", "text"],
     grant: ["מענק", "grant"],
@@ -594,20 +603,26 @@ happens on the viewer's computer; no file is sent anywhere.
     const codes = i => data.filter(r => /^\d{4,}$/.test(text(at(r, i)))).length;
     const itemColumn = columns.item.reduce((best, i) => (codes(i) > codes(best) ? i : best), columns.item[0]);
     const cell = (row, key) => at(row, key === "item" ? itemColumn : (columns[key] || [])[0]);
+    // The layout with the amounts in dollars, actual and commitments in their own columns, when it has them.
+    const dollars = columns.foreign_actual.length > 0;
+    const commitmentColumn = dollars && columns.foreign_commitment.length ? columns.foreign_commitment[0] : null;
     // Of the columns titled with the currency, the one with numbers is the amount.
-    const amountColumns = columns.transaction.length ? columns.transaction : columns.local;
+    const amountColumns = dollars ? columns.foreign_actual
+      : columns.transaction.length ? columns.transaction : columns.local;
     const amountColumn = amountColumns.find(i => data.slice(0, 50).some(r =>
       i < r.length && r[i] !== "" && r[i] !== null && (typeof r[i] === "number" || parseAmount(r[i]) !== null)));
     if (amountColumn === undefined) {
       throw new ReportError("זה ייצוא של SAP, אבל לא מצאתי בו עמודת סכום (מטבע תנועה או מטבע מקומי).");
     }
-    const codeColumn = columns.transaction.find(i => i !== amountColumn);
-    const actual = new Set((settings.actual_value_types || ["99"]).map(String));
+    const codeColumn = dollars ? undefined : columns.transaction.find(i => i !== amountColumn);
+    const dateColumns = dollars ? [...columns.posting_date, ...columns.date] : columns.date;
+    const actual = new Set((dollars ? settings.dollar_actual_value_types || ["54", "57"]
+      : settings.actual_value_types || ["99"]).map(String));
     const commitments = new Set((settings.commitment_value_types || []).map(String));
     const ignored = (settings.ignored_item_prefixes || []).map(String);
     const ignoredTexts = settings.ignored_texts || {};
     const ignoredEverywhere = settings.ignored_texts_everywhere || [];
-    const currencyCode = row => columns.local.includes(amountColumn) ? "ILS"
+    const currencyCode = row => dollars ? "USD" : columns.local.includes(amountColumn) ? "ILS"
       : codeColumn !== undefined ? text(at(row, codeColumn)) : "";
 
     const transactions = [];
@@ -617,22 +632,34 @@ happens on the viewer's computer; no file is sent anywhere.
       const statistical = text(cell(row, "statistical")).toUpperCase() === "S";
       const description = text(cell(row, "description"));
       const charge = valueType === "66" && !statistical;
-      const commitment = commitments.has(valueType) && !statistical;
-      if (!(actual.has(valueType) || charge || commitment)) {
-        continue;  // commitments, payments, budget, and the blank lines between documents
+      // What the row is: [amount, a commitment?]. In the dollar layout one row can carry both an actual
+      // amount and a commitment; otherwise the value type says which it is.
+      const parts = [];
+      if (dollars) {
+        if (!statistical) {
+          if (actual.has(valueType) || charge) parts.push([parseAmount(at(row, amountColumn)), false]);
+          if (commitmentColumn !== null) parts.push([parseAmount(at(row, commitmentColumn)), true]);
+        }
+      } else if (actual.has(valueType) || charge) {
+        parts.push([parseAmount(at(row, amountColumn)), false]);
+      } else if (commitments.has(valueType) && !statistical) {
+        parts.push([parseAmount(at(row, amountColumn)), true]);
       }
       const technical = ignored.some(p => item.startsWith(p)) ||
         [...(ignoredTexts[item] || []), ...ignoredEverywhere].some(word => description.includes(word));
-      const amount = parseAmount(at(row, amountColumn));
-      if (!amount) continue;
       const fiscalYear = int(cell(row, "fiscal_year")), period = int(cell(row, "period"));
-      const date = columns.date.map(i => parseDate(at(row, i))).find(d => d) || null;
+      const date = dateColumns.map(i => parseDate(at(row, i))).find(d => d) || null;
       if (!date && fiscalYear === null) continue;
-      const t = transaction(date || day(fiscalYear, 1, 1), description,
-        -amount,  // SAP has expenses positive and income negative
-        text(cell(row, "grant")), item, fiscalYear, period, currencyCode(row), commitment);
-      if (!technical) transactions.push(t);
-      else if (charge) paper.push(Object.assign(t, {amount: 0, paper: true, description: "על הנייר: " + description}));
+      for (const [amount, commitment] of parts) {
+        if (!amount) continue;  // commitments, payments, budget, and the blank lines between documents
+        const t = transaction(date || day(fiscalYear, 1, 1), description,
+          -amount,  // SAP has expenses positive and income negative
+          text(cell(row, "grant")), item, fiscalYear, period, currencyCode(row), commitment);
+        if (!technical) transactions.push(t);
+        else if (charge && !commitment) {
+          paper.push(Object.assign(t, {amount: 0, paper: true, description: "על הנייר: " + description}));
+        }
+      }
     }
     // A file of nothing but year-end conversions, budget bookkeeping and the like: an empty report that
     // lists them, so it shows there was no real activity, only activity on paper.
@@ -661,6 +688,60 @@ happens on the viewer's computer; no file is sent anywhere.
     return {grants: [...new Set(transactions.map(t => t.grant).filter(Boolean))].sort(), currencies,
             head: {count: head.length, total: 0 - head.reduce((sum, t) => sum + t.amount, 0) + 0}};
   }
+
+  /** Exports of one year as one list of transactions: the main one, and ones with the grants that aren't in
+   * the report's currency (the same grants, taken in dollars). A grant that's in two of them comes from the one
+   * in dollars. parts: [{name, transactions}]. Returns {transactions, replaced: [{grant, used, dropped}]}. */
+  function mergeExports(parts, currency = "USD") {
+    if (parts.length < 2) return {transactions: parts[0].transactions, replaced: []};
+    const offers = new Map();  // grant -> [{index, codes}] of the files that have it
+    parts.forEach((part, index) => {
+      const codes = new Map();
+      for (const t of part.transactions) {
+        if (!t.grant) continue;
+        if (!codes.has(t.grant)) codes.set(t.grant, new Set());
+        if (t.currency) codes.get(t.grant).add(t.currency);
+      }
+      for (const [grant, set] of codes) offers.set(grant, [...(offers.get(grant) || []), {index, codes: set}]);
+    });
+    const used = new Map(), replaced = [];
+    for (const [grant, list] of offers) {
+      if (list.length < 2) continue;
+      const names = list.map(o => parts[o.index].name).join(", ");
+      const inDollars = list.filter(o => o.codes.size === 1 && o.codes.has(currency));
+      if (inDollars.length > 1) {
+        throw new ReportError(`המענק ${grant} מופיע בדולרים ביותר מקובץ אחד (${names}). קובץ נוסף אמור להכיל ` +
+                              "רק מענקים שאינם בדולרים, והמענקים בדולרים באים בקובץ הראשי.");
+      }
+      if (!inDollars.length) {
+        throw new ReportError(`המענק ${grant} מופיע ביותר מקובץ אחד (${names}), ובאף אחד מהם לא בדולרים.`);
+      }
+      used.set(grant, inDollars[0].index);
+      replaced.push({grant, used: parts[inDollars[0].index].name,
+                     dropped: list.filter(o => o !== inDollars[0]).map(o =>
+                       ({file: parts[o.index].name, currency: [...o.codes].join("/")}))});
+    }
+    return {transactions: parts.flatMap((part, index) => part.transactions
+              .filter(t => !used.has(t.grant) || used.get(t.grant) === index)), replaced};
+  }
+
+  /** The transactions of each of `files` ([{name, data}]), read, with the file's name in an error. */
+  async function readAll(files, template) {
+    const parts = [];
+    for (const {name, data} of files) {
+      try {
+        parts.push({name, transactions: await readTransactions(name, data, template)});
+      } catch (e) {
+        if (e instanceof ReportError && files.length > 1) throw new ReportError(`${name}: ${e.message}`);
+        throw e;
+      }
+    }
+    return parts;
+  }
+
+  /** What the report says about the grants taken from another file: a line for each. */
+  const replacedLines = replaced => replaced.map(r => `מענק ${r.grant}: נלקח מ-${r.used} (בדולרים, כפי ש-SAP המיר). ` +
+    r.dropped.map(d => `בקובץ ${d.file} הוא ב-${d.currency} ולא נספר`).join("; "));
 
   function onlyGrants(transactions, grants, filename) {
     if (!grants || !grants.size) return transactions;
@@ -903,7 +984,7 @@ happens on the viewer's computer; no file is sent anywhere.
   }
 
   /** The grants in the report: each one's income and expenses, and its share of the center's. */
-  function grantsSheet(transactions, template, title) {
+  function grantsSheet(transactions, template, title, replaced = []) {
     const incomeRows = new Set(itemNames(template, "income")), expenseRows = new Set(itemNames(template, "expenses"));
     const byGrant = new Map();
     for (const t of transactions) {
@@ -917,12 +998,16 @@ happens on the viewer's computer; no file is sent anywhere.
     const share = (part, whole) => (whole ? part / whole : null);
     const all = [...byGrant.values()].reduce((a, b) => ({income: a.income + b.income, expenses: a.expenses + b.expenses}),
                                              {income: 0, expenses: 0});
+    // The grants taken from another file (in dollars, as SAP converted them) say so.
+    const notes = new Map(replaced.map(r => [r.grant, `מקובץ נוסף (${r.used}), בדולרים כפי ש-SAP המיר`]));
     const line = (name, sums, kind) => ({values: [name, cents(sums.income), share(sums.income, all.income),
-      cents(sums.expenses), share(sums.expenses, all.expenses)], kind, percent: [2, 4]});
-    return {name: "מענקים", widths: [24, 16, 18, 16, 18],
+      cents(sums.expenses), share(sums.expenses, all.expenses), ...(notes.size ? [notes.get(name) || null] : [])],
+      kind, percent: [2, 4]});
+    return {name: "מענקים", widths: [24, 16, 18, 16, 18, ...(notes.size ? [48] : [])],
             sortable: {header: 3, footer: 1},  // the header's row, and the rows after the sorted ones (the total)
             rows: [...titleRows(`${title} – לפי מענק`, EXECUTION), {values: [], kind: "blank"},
-                   {values: ["מענק", "הכנסות", "% מכלל ההכנסות", "הוצאות", "% מכלל ההוצאות"], kind: "header"},
+                   {values: ["מענק", "הכנסות", "% מכלל ההכנסות", "הוצאות", "% מכלל ההוצאות",
+                             ...(notes.size ? ["הערות"] : [])], kind: "header"},
                    ...[...byGrant].sort((a, b) => a[0].localeCompare(b[0])).map(([grant, sums]) => line(grant, sums, "item")),
                    line('סה"כ', all, "total")]};
   }
@@ -935,19 +1020,19 @@ happens on the viewer's computer; no file is sent anywhere.
   const dateText = d => `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
 
   /** The annual report: the form for the year, and the transactions. */
-  function annualSheets(transactions, template, year, today, grants) {
+  function annualSheets(transactions, template, year, today, grants, replaced = []) {
     const start = template.year_start_month;
     const totals = new Totals(transactions, template.item_notes, template.item_sources, template.source_names);
     const title = reportTitle(template, String(year));
     const summary = yearSheet("סיכום", template, totals, title, join(
       `שנת תקציב ${year} (${yearDates(year, start)})`, grantsLabel(grants), currencyLabel(transactions),
       EXECUTION, `הופק ב-${dateText(today)} מתוך ${transactions.length} תנועות`));
-    return [summary, transactionsSheet(transactions, template), grantsSheet(transactions, template, title)];
+    return [summary, transactionsSheet(transactions, template), grantsSheet(transactions, template, title, replaced)];
   }
 
   /** The multi-year report: the form with a column per year and a total, each year's form on its
    * own sheet, and every transaction. */
-  function multiyearSheets(byYear, template, today, grants) {
+  function multiyearSheets(byYear, template, today, grants, replaced = []) {
     const years = [...byYear.keys()].sort((a, b) => a - b);
     const start = template.year_start_month;
     const totals = new Map(years.map(y => [y, new Totals(byYear.get(y), template.item_notes,
@@ -971,7 +1056,7 @@ happens on the viewer's computer; no file is sent anywhere.
         EXECUTION,
         `מתוך ${byYear.get(y).length} תנועות`))),
       transactionsSheet(everything, template),
-      grantsSheet(everything, template, reportTitle(template, span, true)),
+      grantsSheet(everything, template, reportTitle(template, span, true), replaced),
     ];
   }
 
@@ -1041,9 +1126,17 @@ happens on the viewer's computer; no file is sent anywhere.
 
   /** The annual report of one export. Without a year, the year most transactions are in; without
    * grants, all of them. Returns {name, sheets, summary}; writeWorkbook(sheets) is the file. */
-  async function makeReport(filename, data, year, template, today, grants = null) {
-    const transactions = await readTransactions(filename, data, template);
+  async function makeReport(filename, data, year, template, today, grants = null, extra = []) {
     const start = template.year_start_month;
+    const parts = await readAll([{name: filename, data}, ...extra], template);
+    if (parts.length > 1 && !year) {  // files of one year only
+      const years = new Map(parts.map(p => [p.name, reportYear(p.transactions, null, start)]));
+      if (new Set(years.values()).size > 1) {
+        throw new ReportError("הקבצים הם של שנות תקציב שונות (" +
+          [...years].map(([name, y]) => `${name}: ${y}`).join(", ") + "). לדוח שנתי צריך קבצים של אותה שנה.");
+      }
+    }
+    const {transactions, replaced} = mergeExports(parts);
     year = reportYear(transactions, year, start);
     let inYear = transactions.filter(t => yearOf(t, start) === year);
     if (!inYear.length) {
@@ -1056,11 +1149,14 @@ happens on the viewer's computer; no file is sent anywhere.
     if (!inYear.length) throw new ReportError(`אין בשנת התקציב ${year} תנועות של המענקים שנבחרו.`);
     requireOneCurrency(inYear);
     categorize(inYear, template);
+    const present = new Set(inYear.map(t => t.grant));
+    const swapped = replaced.filter(r => present.has(r.grant));
     const lines = [summaryTitle(template, String(year)), `שנת תקציב ${year}: ${yearDates(year, start)}`,
-                   ...(grants && grants.size ? [grantsLabel(grants)] : []), "", ...balance(inYear, template)];
+                   ...(grants && grants.size ? [grantsLabel(grants)] : []), "", ...balance(inYear, template),
+                   ...(swapped.length ? ["", ...replacedLines(swapped)] : [])];
     if (otherYears) lines.push(`(${otherYears} תנועות משנים אחרות לא נכנסו. לשנה אחרת: כתבו את השנה)`);
     return {name: `דוח כספי ${year}${fileSuffix(grants)}.xlsx`, year,
-            sheets: annualSheets(inYear, template, year, today, grants),
+            sheets: annualSheets(inYear, template, year, today, grants, swapped),
             summary: [...lines, ...paperLines(inYear), ...unsortedLines(inYear)].join("\n"),
             unmapped: unmapped(inYear)};
   }
@@ -1070,38 +1166,39 @@ happens on the viewer's computer; no file is sent anywhere.
   async function makeMultiyearReport(files, template, today, grants = null) {
     if (files.length < 2) throw new ReportError("לדוח רב שנתי צריך לבחור לפחות שני קבצים, קובץ לכל שנה.");
     const start = template.year_start_month;
-    const byYear = new Map(), source = new Map();
+    const byYear = new Map(), source = new Map(), parts = new Map();  // parts: year -> its files, read
     let leftOut = 0;
-    for (const {name, data} of files) {
-      let transactions;
-      try {
-        transactions = await readTransactions(name, data, template);
-      } catch (e) {
-        if (e instanceof ReportError) throw new ReportError(`${name}: ${e.message}`);
-        throw e;
-      }
-      const year = reportYear(transactions, null, start);
-      if (byYear.has(year)) {
-        throw new ReportError(`גם ${source.get(year)} וגם ${name} הם של שנת התקציב ${year}. ` +
-                              "בדוח רב שנתי כל קובץ צריך להיות של שנה אחרת.");
-      }
-      const inYear = transactions.filter(t => yearOf(t, start) === year);
-      leftOut += transactions.length - inYear.length;
-      byYear.set(year, onlyGrants(inYear, grants, name));
-      source.set(year, name);
+    for (const part of await readAll(files, template)) {
+      const year = reportYear(part.transactions, null, start);
+      parts.set(year, [...(parts.get(year) || []), part]);
+    }
+    if (parts.size < 2) {
+      throw new ReportError("הקבצים שנבחרו הם כולם של שנת תקציב אחת. לדוח רב שנתי צריך קבצים מלפחות שתי שנות תקציב.");
+    }
+    const replaced = [];
+    for (const [year, list] of parts) {  // a year can have several files: the main one and ones with other-currency grants
+      const merged = mergeExports(list);
+      const inYear = merged.transactions.filter(t => yearOf(t, start) === year);
+      leftOut += merged.transactions.length - inYear.length;
+      byYear.set(year, onlyGrants(inYear, grants, list.map(p => p.name).join(", ")));
+      source.set(year, list.map(p => p.name).join(" + "));
+      replaced.push(...merged.replaced);
     }
     const everything = [...byYear.values()].flat();
     if (!everything.length) throw new ReportError("אין באף אחד מהקבצים תנועות של המענקים שנבחרו.");
     requireOneCurrency(everything);
     categorize(everything, template);
     const years = [...byYear.keys()].sort((a, b) => a - b);
+    const present = new Set(everything.map(t => t.grant));
+    const swapped = [...new Map(replaced.filter(r => present.has(r.grant)).map(r => [r.grant, r])).values()];
     const lines = [summaryTitle(template, `${LTR}${years[0]}–${years[years.length - 1]}${LTR}`, true),
                    ...(grants && grants.size ? [grantsLabel(grants)] : []), "",
                    ...years.map(y => `${y} (${source.get(y)}): ${byYear.get(y).length} תנועות`),
+                   ...(swapped.length ? ["", ...replacedLines(swapped)] : []),
                    "", "בכל השנים יחד:", ...balance(everything, template)];
     if (leftOut) lines.push(`(${leftOut} תנועות שהתאריך שלהן לא בשנה של הקובץ שלהן לא נכנסו)`);
     return {name: `דוח כספי רב שנתי ${years[0]}-${years[years.length - 1]}${fileSuffix(grants)}.xlsx`, years,
-            sheets: multiyearSheets(byYear, template, today, grants),
+            sheets: multiyearSheets(byYear, template, today, grants, swapped),
             summary: [...lines, ...paperLines(everything), ...unsortedLines(everything)].join("\n"),
             unmapped: unmapped(everything)};
   }
@@ -1152,8 +1249,9 @@ happens on the viewer's computer; no file is sent anywhere.
     }
     if (byCurrency.size < 2) return;
     const lines = [...byCurrency].map(([code, grants]) => `${code}: ${[...grants].sort().join(", ") || "ללא מענק"}`);
-    throw new ReportError("בדוח יש כמה מטבעות, ואי אפשר לחבר ביניהם. סמנו מענקים של מטבע אחד, והפיקו דוח נפרד " +
-                          `לכל מטבע. המענקים לפי מטבע: ${lines.join("; ")}.`);
+    throw new ReportError("בדוח יש כמה מטבעות, ואי אפשר לחבר ביניהם. אפשר להוסיף קובץ נוסף עם המענק שאינו " +
+                          "בדולרים, בדולרים, או לסמן מענקים של מטבע אחד ולהפיק דוח נפרד לכל מטבע. " +
+                          `המענקים לפי מטבע: ${lines.join("; ")}.`);
   }
 
   function currencyLabel(transactions) {
@@ -1335,8 +1433,7 @@ async function addFiles(list) {
   hideError();
   const chosen = [...list];
   if (!chosen.length) return;
-  if (mode() === "annual") files = [];
-  for (const file of mode() === "annual" ? chosen.slice(0, 1) : chosen) {
+  for (const file of chosen) {
     if (files.some(f => f.name === file.name)) files = files.filter(f => f.name !== file.name);
     try {
       files.push({name: file.name, data: await readFile(file)});
@@ -1366,8 +1463,27 @@ async function refreshGrants() {
   }
   const marked = new Set([...document.querySelectorAll("#grants input:checked")].map(i => i.value));
   const all = [...new Set(files.flatMap(f => f.grants))].sort();
-  const currency = {};  // grant -> currency, to show next to it when the files have several
-  for (const f of files) for (const [g, codes] of Object.entries(f.currencies || {})) currency[g] = codes.join("/");
+  // The files that have each grant, with its currency there. A grant in two files is taken from the one in
+  // dollars, so that's its currency here.
+  const offers = {};
+  for (const f of files) for (const [g, codes] of Object.entries(f.currencies || {})) {
+    (offers[g] = offers[g] || []).push({file: f.name, code: codes.join("/")});
+  }
+  const currency = {}, notes = [];
+  for (const [g, list] of Object.entries(offers)) {
+    const dollars = list.filter(o => o.code === "USD");
+    currency[g] = list.length > 1 && dollars.length === 1 ? "USD" : list[0].code;
+    if (list.length < 2) continue;
+    if (dollars.length === 1) {
+      notes.push(`מענק ${g}: נלקח מ-${dollars[0].file} (בדולרים). ` + list.filter(o => o !== dollars[0])
+        .map(o => `ב-${o.file} הוא ב-${o.code} ולא ייספר`).join("; ") + ".");
+    } else {
+      notes.push(`מענק ${g} מופיע ב-${list.map(o => `${o.file} (${o.code})`).join(", ")}: ` +
+        (dollars.length ? "בדולרים ביותר מקובץ אחד" : "באף אחד מהם לא בדולרים") + ", והדוח לא יופק.");
+    }
+  }
+  $("overlap-note").hidden = !notes.length;
+  $("overlap-note").innerHTML = notes.map(n => `<div>${esc(n)}</div>`).join("");
   const several = new Set(Object.values(currency)).size > 1;
   $("grants").innerHTML = all.map((g, i) =>
     `<label class="chip"><input type="checkbox" id="grant-${i}" value="${esc(g)}" ${marked.has(g) ? "checked" : ""}> ${esc(g)}${several && currency[g] ? ` <span class="cur">${esc(currency[g])}</span>` : ""}</label>`).join("");
@@ -1375,8 +1491,9 @@ async function refreshGrants() {
   if (several) {
     const by = {};
     for (const [g, c] of Object.entries(currency)) (by[c] = by[c] || []).push(g);
-    $("currency-warning").textContent = "בקבצים יש כמה מטבעות, ואי אפשר לחבר ביניהם. סמנו מענקים של מטבע אחד, והפיקו " +
-      "דוח נפרד לכל מטבע. " + Object.entries(by).map(([c, gs]) => `${c}: ${gs.sort().join(", ")}`).join("; ") + ".";
+    $("currency-warning").textContent = "בקבצים יש כמה מטבעות, ואי אפשר לחבר ביניהם. אפשר להוסיף קובץ נוסף עם המענק " +
+      "שאינו בדולרים, בדולרים, או לסמן מענקים של מטבע אחד. " +
+      Object.entries(by).map(([c, gs]) => `${c}: ${gs.sort().join(", ")}`).join("; ") + ".";
   }
   $("grants-hint").textContent = all.length ? "בלי סימון: כל המענקים. סימון מגביל את הדוח למענקים המסומנים."
     : files.length ? "לא נמצאה עמודת מענק בקובץ, הדוח יהיה על הכל." : "יופיעו כאן אחרי בחירת קובץ.";
@@ -1396,10 +1513,12 @@ function renderHeadWarning() {
 function renderFiles() {
   renderHeadWarning();
   const multi = mode() === "multi";
-  $("choose").textContent = multi ? "הוספת קבצים מה-SAP…" : "בחירת קובץ מה-SAP…";
-  $("file").multiple = multi;
-  $("drop-hint").textContent = multi ? "קובץ לכל שנת תקציב. אפשר לבחור כמה ביחד, או לגרור לכאן."
-    : "או לגרור לכאן. קובץ xlsx.";
+  $("choose").textContent = multi ? "הוספת קבצים מה-SAP…"
+    : files.length ? "הוספת קובץ נוסף לאותה שנה…" : "בחירת קובץ מה-SAP…";
+  $("file").multiple = true;
+  $("drop-hint").textContent = multi
+    ? "קובץ לכל שנת תקציב, ואפשר קובץ נוסף לשנה למענקים שאינם בדולרים. אפשר לבחור כמה ביחד, או לגרור לכאן."
+    : files.length ? "הקובץ הנוסף מכיל מענקים שאינם בדולרים, בדולרים." : "או לגרור לכאן. קובץ xlsx.";
   $("year-field").hidden = multi;
   $("files").innerHTML = files.map((f, i) => `<li>
       <span class="name">${esc(f.name)}</span>
@@ -1424,7 +1543,6 @@ drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("
 
 document.querySelectorAll('input[name="mode"]').forEach(r => r.addEventListener("change", async () => {
   hideError();
-  if (mode() === "annual") files = files.slice(0, 1);
   await refreshGrants();
   renderFiles();
 }));
@@ -1471,7 +1589,7 @@ async function make() {
     report = multi
       ? await Report.makeMultiyearReport(files, template, new Date(), grants.size ? grants : null)
       : await Report.makeReport(files[0].name, files[0].data, raw ? +raw : null, template, new Date(),
-                                grants.size ? grants : null);
+                                grants.size ? grants : null, files.slice(1));  // the rest: more of the same year
     report.name = Report.fileNameWithCenter(report.name, center);
     showReport();
   } catch (e) {
