@@ -2,7 +2,6 @@
 <html lang="he"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>
 <title>מחולל דוחות כספיים</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700&family=Heebo:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
 /* Layout: one column; the choices (files, center, report, grants) on a panel, then the report as
    its sheets, in the budget form's own grey and beige. */
@@ -10,9 +9,10 @@
   --bg: #f4f5f2; --surface: #ffffff; --ink: #1c2420; --muted: #5f6b64; --line: #cfd5d0;
   --accent: #23614e; --accent-ink: #ffffff; --accent-soft: #e2eee8;
   --beige: #ddd9c3; --grey: #d0cece; --group: #f2f2f2; --unsorted: #fff2cc; --neg: #b42318; --warn-bg: #fdecea;
-  --display: "Frank Ruhl Libre", "David", "Times New Roman", serif;
-  --body: "Heebo", "Segoe UI", Arial, sans-serif;
-  --mono: "IBM Plex Mono", Consolas, monospace;
+  /* The computer's own fonts: the page asks nothing of the network. */
+  --display: "David", "Times New Roman", serif;
+  --body: "Segoe UI", Arial, sans-serif;
+  --mono: Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #121614; --surface: #1a201d; --ink: #e5ebe7; --muted: #9aa7a0; --line: #34403a;
@@ -72,7 +72,6 @@ button:focus-visible, input:focus-visible, .mode:focus-within, .chip:focus-withi
 .result { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 .result-head { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
 .filename { font-family: var(--mono); font-size: .9rem; direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere; }
-.badge { font-size: .78rem; background: var(--unsorted); color: var(--ink); border-radius: 999px; padding: 2px 10px; }
 .summary { margin: 0; white-space: pre-wrap; font-family: var(--body); background: var(--surface);
   border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
 .tabs { display: flex; gap: 2px; flex-wrap: wrap; }
@@ -209,7 +208,7 @@ summary { cursor: pointer; font-weight: 500; }
     <p class="hint" style="margin-top:10px">סעיף שאינו ברשימה מסומן בצהוב, ומעל הדוח אפשר לבחור לו שורה. סעיפים שמתחילים ב-7 לא נכנסים לדוח. הסכומים הם "סה"כ ביצוע": בפועל ועוד התחייבויות פתוחות (דרישות רכש, הזמנות רכש ושריונים שעוד לא מומשו), כמו בדוח התקציב של SAP. בפועל נספרים רישומים בפועל (סוג ערך 99), חיובים פנימיים (תקורה, תקורת קמפיין, דמי תקשוב, העברה פנימית לשכר, שירותים פנימיים של האוניברסיטה, החזרי מילואים וטלפוניה) והוצאות שהועברו למענק ("העברת הוצאות"). הסבות מענקים בסוף השנה לא נספרות.</p>
   </details>
   <div class="actions" style="margin-top:24px">
-    <span class="hint" id="version">גרסת הדף: 2026-12-29 15:08 UTC · 2160e4e</span>
+    <span class="hint" id="version">גרסת הדף: 2026-12-29 22:10 UTC · c58bd42</span>
     <span id="update-box" class="actions" hidden>
       <button type="button" id="update-check">בדיקת עדכון</button>
       <span class="hint" id="update-status" role="status"></span>
@@ -716,40 +715,55 @@ happens on the viewer's computer; no file is sent anywhere.
                    grants: [...new Set(head.map(t => t.grant).filter(Boolean))].sort()}};
   }
 
+  /** Which file each grant comes from, when several files have it: the one in the report's currency (the grant
+   * taken in dollars). files: [{name, currencies: {grant: [codes]}}]. Returns {use: {grant: file index}, replaced:
+   * [{grant, used, dropped: [{file, currency}]}], problems: [{grant, text}] (a grant that can't be settled), and
+   * currency: {grant: the code it is in, in the report}}. One rule, for the page's warnings and the report. */
+  function planGrants(files, currency = "USD") {
+    const offers = new Map();  // grant -> [{index, codes}] of the files that have it
+    files.forEach((file, index) => {
+      for (const [grant, codes] of Object.entries(file.currencies || {})) {
+        offers.set(grant, [...(offers.get(grant) || []), {index, codes: new Set(codes)}]);
+      }
+    });
+    const use = {}, replaced = [], problems = [], reported = {};
+    for (const [grant, list] of offers) {
+      reported[grant] = [...list[0].codes].join("/");
+      if (list.length < 2) continue;
+      const names = list.map(o => files[o.index].name).join(", ");
+      const inDollars = list.filter(o => o.codes.size === 1 && o.codes.has(currency));
+      if (inDollars.length > 1) {
+        problems.push({grant, text: `המענק ${grant} מופיע בדולרים ביותר מקובץ אחד (${names}). קובץ נוסף אמור ` +
+                                    "להכיל רק מענקים שאינם בדולרים, והמענקים בדולרים באים בקובץ הראשי."});
+      } else if (!inDollars.length) {
+        problems.push({grant, text: `המענק ${grant} מופיע ביותר מקובץ אחד (${names}), ובאף אחד מהם לא בדולרים.`});
+      } else {
+        use[grant] = inDollars[0].index;
+        reported[grant] = currency;
+        replaced.push({grant, used: files[inDollars[0].index].name,
+                       dropped: list.filter(o => o !== inDollars[0]).map(o =>
+                         ({file: files[o.index].name, currency: [...o.codes].join("/")}))});
+      }
+    }
+    return {use, replaced, problems, currency: reported};
+  }
+
   /** Exports of one year as one list of transactions: the main one, and ones with the grants that aren't in
    * the report's currency (the same grants, taken in dollars). A grant that's in two of them comes from the one
    * in dollars. parts: [{name, transactions}]. Returns {transactions, replaced: [{grant, used, dropped}]}. */
   function mergeExports(parts, currency = "USD") {
     if (parts.length < 2) return {transactions: parts[0].transactions, replaced: []};
-    const offers = new Map();  // grant -> [{index, codes}] of the files that have it
-    parts.forEach((part, index) => {
-      const codes = new Map();
+    const plan = planGrants(parts.map(part => {
+      const currencies = {};
       for (const t of part.transactions) {
         if (!t.grant) continue;
-        if (!codes.has(t.grant)) codes.set(t.grant, new Set());
-        if (t.currency) codes.get(t.grant).add(t.currency);
+        currencies[t.grant] = [...new Set([...(currencies[t.grant] || []), ...(t.currency ? [t.currency] : [])])];
       }
-      for (const [grant, set] of codes) offers.set(grant, [...(offers.get(grant) || []), {index, codes: set}]);
-    });
-    const used = new Map(), replaced = [];
-    for (const [grant, list] of offers) {
-      if (list.length < 2) continue;
-      const names = list.map(o => parts[o.index].name).join(", ");
-      const inDollars = list.filter(o => o.codes.size === 1 && o.codes.has(currency));
-      if (inDollars.length > 1) {
-        throw new ReportError(`המענק ${grant} מופיע בדולרים ביותר מקובץ אחד (${names}). קובץ נוסף אמור להכיל ` +
-                              "רק מענקים שאינם בדולרים, והמענקים בדולרים באים בקובץ הראשי.");
-      }
-      if (!inDollars.length) {
-        throw new ReportError(`המענק ${grant} מופיע ביותר מקובץ אחד (${names}), ובאף אחד מהם לא בדולרים.`);
-      }
-      used.set(grant, inDollars[0].index);
-      replaced.push({grant, used: parts[inDollars[0].index].name,
-                     dropped: list.filter(o => o !== inDollars[0]).map(o =>
-                       ({file: parts[o.index].name, currency: [...o.codes].join("/")}))});
-    }
+      return {name: part.name, currencies};
+    }), currency);
+    if (plan.problems.length) throw new ReportError(plan.problems[0].text);
     return {transactions: parts.flatMap((part, index) => part.transactions
-              .filter(t => !used.has(t.grant) || used.get(t.grant) === index)), replaced};
+              .filter(t => !(t.grant in plan.use) || plan.use[t.grant] === index)), replaced: plan.replaced};
   }
 
   /** The transactions of each of `files` ([{name, data}]), read, with the file's name in an error. */
@@ -1432,7 +1446,7 @@ happens on the viewer's computer; no file is sent anywhere.
   }
 
   return {DEFAULT_TEMPLATE, ReportError, readTransactions, inspect, parseAmount, parseDate, budgetYear,
-          yearDates, itemNames, makeReport, makeMultiyearReport, writeWorkbook, withCenter, withHeadSupplement,
+          yearDates, itemNames, planGrants, makeReport, makeMultiyearReport, writeWorkbook, withCenter, withHeadSupplement,
           fileNameWithCenter};
 });
 
@@ -1571,25 +1585,12 @@ async function refreshGrants() {
   }
   const marked = new Set([...document.querySelectorAll("#grants input:checked")].map(i => i.value));
   const all = [...new Set(files.flatMap(f => f.grants))].sort();
-  // The files that have each grant, with its currency there. A grant in two files is taken from the one in
-  // dollars, so that's its currency here.
-  const offers = {};
-  for (const f of files) for (const [g, codes] of Object.entries(f.currencies || {})) {
-    (offers[g] = offers[g] || []).push({file: f.name, code: codes.join("/")});
-  }
-  const currency = {}, notes = [];
-  for (const [g, list] of Object.entries(offers)) {
-    const dollars = list.filter(o => o.code === "USD");
-    currency[g] = list.length > 1 && dollars.length === 1 ? "USD" : list[0].code;
-    if (list.length < 2) continue;
-    if (dollars.length === 1) {
-      notes.push(`מענק ${g}: נלקח מ-${dollars[0].file} (בדולרים). ` + list.filter(o => o !== dollars[0])
-        .map(o => `ב-${o.file} הוא ב-${o.code} ולא ייספר`).join("; ") + ".");
-    } else {
-      notes.push(`מענק ${g} מופיע ב-${list.map(o => `${o.file} (${o.code})`).join(", ")}: ` +
-        (dollars.length ? "בדולרים ביותר מקובץ אחד" : "באף אחד מהם לא בדולרים") + ", והדוח לא יופק.");
-    }
-  }
+  // A grant in two files is taken from the one in dollars (the engine's rule, for the warnings here too).
+  const plan = Report.planGrants(files.map(f => ({name: f.name, currencies: f.currencies || {}})));
+  const currency = plan.currency;
+  const notes = [...plan.replaced.map(r => `מענק ${r.grant}: נלקח מ-${r.used} (בדולרים). ` +
+    r.dropped.map(d => `ב-${d.file} הוא ב-${d.currency} ולא ייספר`).join("; ") + "."),
+    ...plan.problems.map(p => p.text + " הדוח לא יופק.")];
   $("overlap-note").hidden = !notes.length;
   $("overlap-note").innerHTML = notes.map(n => `<div>${esc(n)}</div>`).join("");
   const several = new Set(Object.values(currency)).size > 1;
@@ -1614,29 +1615,13 @@ const EMPTY_HEAD = () => ({on: false, defaultKind: "all", kinds: {}, parts: {}, 
 let headSetting = EMPTY_HEAD();
 const headKey = () => "headset:" + $("center").value.trim();
 
-/** An answer saved in an older shape (yes/no, then one mode, then parts that combine), in today's. */
-function fromOlder(saved) {
-  if (saved.on !== undefined) return saved;
-  if (saved.mode) {
-    saved = {all: saved.mode === "all", grants: saved.mode === "grants" ? saved.grants || [] : [],
-             item: saved.mode === "item" ? saved.item || "" : "", amounts: saved.mode === "amount" ? saved.amounts || {} : {}};
-  }
-  const kinds = {}, parts = {};
-  for (const g of saved.grants || []) kinds[g] = "all";
-  if (Object.keys(saved.amounts || {}).length) {
-    const g = saved.amountGrant || "";
-    kinds[g] = "part";
-    parts[g] = saved.amounts;
-  }
-  const on = Boolean(saved.all || (saved.grants || []).length || saved.item || kinds[""] || kinds[saved.amountGrant || ""]);
-  return {on, defaultKind: saved.all ? "all" : "none", kinds, parts, item: saved.item || ""};
-}
-
 function loadHead() {
   let saved = null;
   try { saved = JSON.parse(store.get(headKey())); } catch (e) { /* none saved */ }
-  if (!saved && store.get("head:" + $("center").value.trim()) === "yes") saved = {all: true};  // the first yes/no
-  headSetting = {...EMPTY_HEAD(), ...(saved ? fromOlder(saved) : {})};
+  if (!saved || saved.on === undefined) {  // none, or one from the page's first versions: its old yes
+    saved = store.get("head:" + $("center").value.trim()) === "yes" ? {on: true, defaultKind: "all"} : {};
+  }
+  headSetting = {...EMPTY_HEAD(), ...saved};
   renderHead();
 }
 function saveHead() { store.set(headKey(), JSON.stringify(headSetting)); }
