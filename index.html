@@ -108,11 +108,13 @@ summary { cursor: pointer; font-weight: 500; }
 .map .mine { color: var(--accent); }
 .assign { background: var(--surface); border: 1px solid var(--line); border-inline-start: 4px solid var(--unsorted);
   border-radius: 8px; padding: 14px 16px; display: grid; gap: 10px; }
-#head-mode { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
-  color: var(--ink); max-width: 32em; }
-#head-detail { display: grid; gap: 8px; }
-#head-detail .amount-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-#head-detail input[type="text"] { width: 9em; text-align: center; }
+#head-parts { display: grid; gap: 10px; }
+.head-part { display: grid; gap: 6px; padding-inline-start: 12px; border-inline-start: 3px solid var(--line); }
+#head-parts[data-off] .head-part:not(:last-child) { opacity: .45; pointer-events: none; }
+.amount-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.amount-row input[type="text"] { width: 9em; text-align: center; }
+.amount-row select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
+  color: var(--ink); max-width: 22em; }
 .warn { background: var(--unsorted); color: var(--ink); border-radius: 6px; padding: 8px 12px; font-size: .9rem; }
 .chip .cur { color: var(--muted); font-size: .8rem; margin-inline-start: 4px; }
 .assign h3 { margin: 0; font-size: 1rem; }
@@ -156,17 +158,17 @@ summary { cursor: pointer; font-weight: 500; }
       </div>
     </div>
 
-    <div class="field">
-      <label for="head-mode">תוספת שכר לחוקר הראשי/לחוקרת הראשית</label>
-      <select id="head-mode">
-        <option value="none">אין תוספת (סעיף 5000105 הוא שכר אקדמי)</option>
-        <option value="all">כל סעיף 5000105 הוא התוספת</option>
-        <option value="grants">סעיף 5000105 הוא התוספת רק במענקים מסוימים</option>
-        <option value="amount">התוספת היא סכום מסוים מתוך סעיף 5000105</option>
-        <option value="item">התוספת בסעיף תקציבי נפרד</option>
-      </select>
-      <div id="head-detail"></div>
-      <span class="hint" id="head-hint"></span>
+    <div class="field" id="head-field">
+      <span class="label">תוספת שכר לחוקר הראשי/לחוקרת הראשית</span>
+      <span class="hint">אם אין תוספת, אפשר להשאיר הכל ריק: סעיף 5000105 הוא שכר אקדמי. אפשר לשלב כמה חלקים, למשל תוספת מלאה במענק אחד וסכום מסוים במענק אחר.</span>
+      <label class="mode"><input type="checkbox" id="head-all"> כל סעיף 5000105 הוא התוספת, בכל המענקים</label>
+      <div id="head-parts">
+        <div class="head-part"><span class="hint">מענקים שבהם כל סעיף 5000105 הוא התוספת:</span><div id="head-grants"></div></div>
+        <div class="head-part"><span class="hint">סכום מסוים מתוך סעיף 5000105 (כשיש בו גם שכר אקדמי אמיתי), לכל שנה בדולרים:</span>
+          <div id="head-amounts"></div></div>
+        <div class="head-part"><span class="hint">תוספת בסעיף תקציבי נפרד, קוד הסעיף:</span>
+          <input type="text" id="head-item" inputmode="numeric" placeholder="למשל 5000112" style="width:10em"></div>
+      </div>
       <div class="warn" id="head-warning" role="status" hidden></div>
     </div>
 
@@ -200,7 +202,7 @@ summary { cursor: pointer; font-weight: 500; }
     <p class="hint" style="margin-top:10px">סעיף שאינו ברשימה מסומן בצהוב, ומעל הדוח אפשר לבחור לו שורה. סעיפים שמתחילים ב-7 לא נכנסים לדוח. הסכומים הם "סה"כ ביצוע": בפועל ועוד התחייבויות פתוחות (דרישות רכש, הזמנות רכש ושריונים שעוד לא מומשו), כמו בדוח התקציב של SAP. בפועל נספרים רישומים בפועל (סוג ערך 99), חיובים פנימיים (תקורה, תקורת קמפיין, דמי תקשוב, העברה פנימית לשכר, שירותים פנימיים של האוניברסיטה, החזרי מילואים וטלפוניה) והוצאות שהועברו למענק ("העברת הוצאות"). הסבות מענקים בסוף השנה לא נספרות.</p>
   </details>
   <div class="actions" style="margin-top:24px">
-    <span class="hint" id="version">גרסת הדף: 2026-12-29 14:57 UTC · bdb9c2c</span>
+    <span class="hint" id="version">גרסת הדף: 2026-12-29 15:02 UTC · e18015a</span>
     <span id="update-box" class="actions" hidden>
       <button type="button" id="update-check">בדיקת עדכון</button>
       <span class="hint" id="update-status" role="status"></span>
@@ -1346,36 +1348,37 @@ happens on the viewer's computer; no file is sent anywhere.
   const HEAD_ITEM = "5000105";
 
   /** The center's supplement to its head, as the page asks it. `setting` is true (all of 5000105 is the
-   * supplement), false (none), or {mode, ...}:
-   *  none: 5000105 is academic salary; all: all of it is the supplement; item: the supplement has its own
-   *  budget item (setting.item); grants: 5000105 is the supplement in setting.grants only; amount: of 5000105,
-   *  the supplement is the amount typed for each budget year (setting.amounts: {year: dollars}). */
+   * supplement), or an object with any of these, which work together:
+   *  all: all of the item 5000105 is the supplement, in every grant;
+   *  grants: [..]: 5000105 is the supplement in these grants only (in the others it's academic salary);
+   *  item: the supplement has a budget item of its own;
+   *  amounts: {year: dollars}: of 5000105, that much is the supplement in that budget year (with amountGrant,
+   *    taken from that grant's 5000105: the case of a budget with real academic salary and the supplement). */
   function withHeadSupplement(template, setting) {
-    const s = setting === true ? {mode: "all"} : !setting ? {mode: "none"} : setting;
-    const items = row => ({...template, budget_items: {...template.budget_items, [s.item || HEAD_ITEM]: row}});
-    if (s.mode === "all") return items(HEAD_ROW);
-    if (s.mode === "item") {
-      if (!/^\d{4,}$/.test(String(s.item || "").trim())) {
-        throw new ReportError("בתוספת בסעיף נפרד צריך לכתוב את קוד הסעיף (ספרות בלבד, למשל 5000112).");
-      }
-      return items(HEAD_ROW);
-    }
-    if (s.mode === "grants") {
-      if (!(s.grants || []).length) throw new ReportError("בתוספת במענקים מסוימים צריך לסמן לפחות מענק אחד.");
-      return {...template, item_grant_rows: [...(template.item_grant_rows || []),
+    const s = setting === true ? {all: true} : setting || {};
+    let result = template;
+    if (s.all) {
+      result = {...result, budget_items: {...result.budget_items, [HEAD_ITEM]: HEAD_ROW}};
+    } else if ((s.grants || []).length) {
+      result = {...result, item_grant_rows: [...(result.item_grant_rows || []),
                                              {item: HEAD_ITEM, grants: [...s.grants], row: HEAD_ROW}]};
     }
-    if (s.mode === "amount") {
-      const amounts = {};
-      for (const [year, value] of Object.entries(s.amounts || {})) {
-        if (value === null || value === undefined || String(value).trim() === "") continue;  // empty: no supplement
-        const n = typeof value === "number" ? value : parseAmount(value);
-        if (n === null || n < 0) throw new ReportError(`סכום התוספת לשנת ${year} אינו מספר תקין.`);
-        if (n) amounts[year] = n;
+    const code = String(s.item || "").trim();
+    if (code) {
+      if (!/^\d{4,}$/.test(code)) {
+        throw new ReportError("בתוספת בסעיף נפרד צריך לכתוב את קוד הסעיף (ספרות בלבד, למשל 5000112).");
       }
-      return {...template, head_amounts: amounts};
+      result = {...result, budget_items: {...result.budget_items, [code]: HEAD_ROW}};
     }
-    return template;
+    const amounts = {};
+    for (const [year, value] of Object.entries(s.all ? {} : s.amounts || {})) {
+      if (value === null || value === undefined || String(value).trim() === "") continue;  // empty: no supplement
+      const n = typeof value === "number" ? value : parseAmount(value);
+      if (n === null || n < 0) throw new ReportError(`סכום התוספת לשנת ${year} אינו מספר תקין.`);
+      if (n) amounts[year] = n;
+    }
+    if (Object.keys(amounts).length) result = {...result, head_amounts: amounts, head_amount_grant: s.amountGrant || ""};
+    return result;
   }
 
   /** The supplement as an amount typed for the year: that much of the item 5000105 moves from the row it's in
@@ -1385,15 +1388,17 @@ happens on the viewer's computer; no file is sent anywhere.
     const amount = (template.head_amounts || {})[year];
     if (!amount) return;
     const from = (template.budget_items || {})[HEAD_ITEM];
-    const pool = transactions.filter(t => t.item === HEAD_ITEM && t.category === from && !t.paper && !t.manual);
+    const only = template.head_amount_grant;  // the grant the supplement is in, when it's in one
+    const pool = transactions.filter(t => t.item === HEAD_ITEM && t.category === from && !t.paper && !t.manual &&
+                                          (!only || t.grant === only));
     const total = -pool.reduce((sum, t) => sum + t.amount, 0);
     if (amount > total + 0.005) {
-      throw new ReportError(`סכום התוספת לשנת ${year} (${whole(amount)}) גדול מסך סעיף ${HEAD_ITEM} בדוח ` +
-                            `(${whole(Math.max(total, 0))}).`);
+      throw new ReportError(`סכום התוספת לשנת ${year} (${whole(amount)}) גדול מסך סעיף ${HEAD_ITEM} ` +
+                            `${only ? `במענק ${only} ` : "בדוח "}(${whole(Math.max(total, 0))}).`);
     }
     const byGrant = new Map();
     for (const t of pool) byGrant.set(t.grant, (byGrant.get(t.grant) || 0) - t.amount);
-    const grant = [...byGrant].sort((a, b) => b[1] - a[1])[0][0];  // the grant most of it is in
+    const grant = only || [...byGrant].sort((a, b) => b[1] - a[1])[0][0];  // its grant, or the one most is in
     const day = {y: year + 1, m: 9, d: 30, key: (year + 1) * 10000 + 930};
     const line = (category, value) => Object.assign(
       transaction(day, `העברה בין שורות: תוספת לראש המרכז, סכום שהוזן (${whole(amount)}) מתוך סעיף ${HEAD_ITEM}`,
@@ -1587,22 +1592,23 @@ async function refreshGrants() {
 }
 
 // The supplement to the head of the center, in the way the center has it: kept for each center's name.
-const HEAD_HINTS = {
-  none: "סעיף 5000105 נספר בשורה \"שכר אקדמי\".",
-  all: "כל סעיף 5000105 נכנס לשורה \"תוספת תפקיד לראש המרכז\".",
-  grants: "סעיף 5000105 נכנס לשורת התוספת במענקים המסומנים, ובשאר המענקים הוא שכר אקדמי.",
-  amount: "הסכום שתכתוב לכל שנה עובר מ\"שכר אקדמי\" ל\"תוספת תפקיד לראש המרכז\". הסכומים הכוללים לא משתנים, והדוח מציג שורה שמראה את ההעברה.",
-  item: "הסעיף שתכתוב נכנס לשורת התוספת. סעיף 5000105 נשאר שכר אקדמי.",
-};
-let headSetting = {mode: "none", grants: [], amounts: {}, item: ""};
+const EMPTY_HEAD = () => ({all: false, grants: [], item: "", amounts: {}, amountGrant: ""});
+let headSetting = EMPTY_HEAD();
 const headKey = () => "headset:" + $("center").value.trim();
+
+/** An answer saved before the parts could be combined (one mode), or the first yes/no, in today's shape. */
+function fromOlder(saved) {
+  if (!saved.mode) return saved;
+  const old = {all: saved.mode === "all", grants: saved.mode === "grants" ? saved.grants || [] : [],
+               item: saved.mode === "item" ? saved.item || "" : "", amounts: saved.mode === "amount" ? saved.amounts || {} : {}};
+  return old;
+}
 
 function loadHead() {
   let saved = null;
   try { saved = JSON.parse(store.get(headKey())); } catch (e) { /* none saved */ }
-  if (!saved) saved = {mode: store.get("head:" + $("center").value.trim()) === "yes" ? "all" : "none"};  // the old yes/no
-  headSetting = {mode: "none", grants: [], amounts: {}, item: "", ...saved};
-  $("head-mode").value = headSetting.mode;
+  if (!saved) saved = {all: store.get("head:" + $("center").value.trim()) === "yes"};  // the first yes/no
+  headSetting = {...EMPTY_HEAD(), ...fromOlder(saved)};
   renderHead();
 }
 function saveHead() { store.set(headKey(), JSON.stringify(headSetting)); }
@@ -1614,54 +1620,63 @@ function headYears() {
   return [...new Set(files.map(f => f.year).filter(Boolean))].sort();
 }
 
+function headIsSet() {
+  const s = headSetting;
+  return s.all || s.grants.length || s.item || Object.values(s.amounts).some(v => String(v).trim() !== "");
+}
+
 function renderHead() {
   const found = files.reduce((sum, f) => ({count: sum.count + ((f.head || {}).count || 0),
                                            grants: new Set([...sum.grants, ...((f.head || {}).grants || [])])}),
                              {count: 0, grants: new Set()});
   const byYear = {};  // the item's total in each year, in the files
   for (const f of files) for (const [y, v] of Object.entries((f.head || {}).byYear || {})) byYear[y] = (byYear[y] || 0) + v;
-  const m = headSetting.mode, detail = $("head-detail");
-  if (m === "grants") {
-    const all = [...new Set(files.flatMap(f => f.grants))].sort();
-    const grants = found.grants.size ? [...found.grants].sort() : all;
-    detail.innerHTML = grants.length ? `<div class="chips">${grants.map((g, i) => `<label class="chip"><input type="checkbox"
-      data-head-grant value="${esc(g)}" ${headSetting.grants.includes(g) ? "checked" : ""}> ${esc(g)}</label>`).join("")}</div>`
-      : `<span class="hint">המענקים יופיעו כאן אחרי בחירת קובץ.</span>`;
-  } else if (m === "amount") {
-    const years = headYears();
-    detail.innerHTML = years.length ? years.map(y => `<div class="amount-row"><label for="head-amount-${y}">שנת ${y}:</label>
+  const s = headSetting;
+  $("head-all").checked = s.all;
+  $("head-parts").toggleAttribute("data-off", s.all);
+  const all = [...new Set(files.flatMap(f => f.grants))].sort();
+  const grants = found.grants.size ? [...found.grants].sort() : all;
+  $("head-grants").innerHTML = grants.length ? `<div class="chips">${grants.map(g => `<label class="chip"><input type="checkbox"
+    data-head-grant value="${esc(g)}" ${s.grants.includes(g) ? "checked" : ""}> ${esc(g)}</label>`).join("")}</div>`
+    : `<span class="hint">המענקים יופיעו כאן אחרי בחירת קובץ.</span>`;
+  const years = headYears();
+  $("head-amounts").innerHTML = (grants.length > 1 ? `<div class="amount-row"><label for="head-amount-grant">מתוך המענק:</label>
+    <select id="head-amount-grant"><option value="">כל המענקים (שאינם מסומנים למעלה)</option>${grants.map(g =>
+      `<option value="${esc(g)}" ${s.amountGrant === g ? "selected" : ""}>${esc(g)}</option>`).join("")}</select></div>` : "") +
+    (years.length ? years.map(y => `<div class="amount-row"><label for="head-amount-${y}">שנת ${y}:</label>
       <input type="text" id="head-amount-${y}" data-head-year="${y}" inputmode="decimal" placeholder="סכום בדולרים"
-        value="${esc(headSetting.amounts[y] ?? "")}">
+        value="${esc(s.amounts[y] ?? "")}">
       <span class="hint">${byYear[y] !== undefined ? `סה"כ סעיף 5000105 בקבצים בשנה הזו: ${money(byYear[y])}` : ""}</span></div>`).join("")
-      : `<span class="hint">שנות הדוח יופיעו כאן אחרי בחירת קובץ.</span>`;
-  } else if (m === "item") {
-    detail.innerHTML = `<div class="amount-row"><label for="head-item">קוד הסעיף:</label>
-      <input type="text" id="head-item" inputmode="numeric" placeholder="למשל 5000112" value="${esc(headSetting.item || "")}"></div>`;
-  } else {
-    detail.innerHTML = "";
-  }
-  $("head-hint").textContent = HEAD_HINTS[m];
-  // With "no", a file that has 5000105 reminds what that means.
-  const warn = m === "none" && found.count;
+      : `<span class="hint">שנות הדוח יופיעו כאן אחרי בחירת קובץ.</span>`);
+  $("head-item").value = s.item;
+  // With nothing filled in, a file that has 5000105 reminds what that means.
+  const warn = !headIsSet() && found.count;
   $("head-warning").hidden = !warn;
   if (warn) {
     const total = Object.values(byYear).reduce((a, b) => a + b, 0);
     $("head-warning").textContent = `בקובץ יש סעיף 5000105 (${found.count === 1 ? "תנועה אחת" : found.count + " תנועות"}, ` +
-      `${money(Math.abs(total))}), והוא נספר כעת ב"שכר אקדמי". אם במרכז משולמת תוספת שכר לראש המרכז, בחר למעלה איך.`;
+      `${money(Math.abs(total))}), והוא נספר כעת ב"שכר אקדמי". אם במרכז משולמת תוספת שכר לראש המרכז, מלא אותה למעלה.`;
   }
 }
 
-$("head-mode").addEventListener("change", () => { headSetting.mode = $("head-mode").value; saveHead(); renderHead(); });
-$("head-detail").addEventListener("input", e => {
+$("head-all").addEventListener("change", () => { headSetting.all = $("head-all").checked; saveHead(); renderHead(); });
+$("head-field").addEventListener("input", e => {
   const t = e.target;
   if (t.dataset.headYear) headSetting.amounts = {...headSetting.amounts, [t.dataset.headYear]: t.value.trim()};
   else if (t.id === "head-item") headSetting.item = t.value.trim();
+  else if (t.id === "head-amount-grant") headSetting.amountGrant = t.value;
   else if (t.dataset.headGrant !== undefined) {
     headSetting.grants = [...document.querySelectorAll("[data-head-grant]:checked")].map(i => i.value);
-  }
+  } else return;
   saveHead();
+  if (!t.dataset.headYear && t.id !== "head-item") renderHead();
+  else renderHeadWarningOnly();
 });
-$("year").addEventListener("input", () => { if (headSetting.mode === "amount") renderHead(); });
+function renderHeadWarningOnly() {  // typing a figure must not rebuild the field the cursor is in
+  const warn = !headIsSet() && files.some(f => (f.head || {}).count);
+  $("head-warning").hidden = !warn;
+}
+$("year").addEventListener("input", renderHead);
 
 function renderFiles() {
   renderHead();
