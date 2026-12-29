@@ -108,6 +108,11 @@ summary { cursor: pointer; font-weight: 500; }
 .map .mine { color: var(--accent); }
 .assign { background: var(--surface); border: 1px solid var(--line); border-inline-start: 4px solid var(--unsorted);
   border-radius: 8px; padding: 14px 16px; display: grid; gap: 10px; }
+#head-mode { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg);
+  color: var(--ink); max-width: 32em; }
+#head-detail { display: grid; gap: 8px; }
+#head-detail .amount-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#head-detail input[type="text"] { width: 9em; text-align: center; }
 .warn { background: var(--unsorted); color: var(--ink); border-radius: 6px; padding: 8px 12px; font-size: .9rem; }
 .chip .cur { color: var(--muted); font-size: .8rem; margin-inline-start: 4px; }
 .assign h3 { margin: 0; font-size: 1rem; }
@@ -152,12 +157,16 @@ summary { cursor: pointer; font-weight: 500; }
     </div>
 
     <div class="field">
-      <span class="label" id="head-label">במרכז זה משולמת תוספת שכר לחוקר הראשי/לחוקרת הראשית</span>
-      <div class="modes" role="radiogroup" aria-labelledby="head-label">
-        <label class="mode"><input type="radio" name="head" id="head-yes" value="yes"> כן</label>
-        <label class="mode"><input type="radio" name="head" id="head-no" value="no" checked> לא</label>
-      </div>
-      <span class="hint">כן: סעיף 5000105 נכנס ל"תוספת תפקיד לראש המרכז". לא: לשכר אקדמי. התשובה נשמרת לכל מרכז בנפרד.</span>
+      <label for="head-mode">תוספת שכר לחוקר הראשי/לחוקרת הראשית</label>
+      <select id="head-mode">
+        <option value="none">אין תוספת (סעיף 5000105 הוא שכר אקדמי)</option>
+        <option value="all">כל סעיף 5000105 הוא התוספת</option>
+        <option value="grants">סעיף 5000105 הוא התוספת רק במענקים מסוימים</option>
+        <option value="amount">התוספת היא סכום מסוים מתוך סעיף 5000105</option>
+        <option value="item">התוספת בסעיף תקציבי נפרד</option>
+      </select>
+      <div id="head-detail"></div>
+      <span class="hint" id="head-hint"></span>
       <div class="warn" id="head-warning" role="status" hidden></div>
     </div>
 
@@ -191,7 +200,7 @@ summary { cursor: pointer; font-weight: 500; }
     <p class="hint" style="margin-top:10px">סעיף שאינו ברשימה מסומן בצהוב, ומעל הדוח אפשר לבחור לו שורה. סעיפים שמתחילים ב-7 לא נכנסים לדוח. הסכומים הם "סה"כ ביצוע": בפועל ועוד התחייבויות פתוחות (דרישות רכש, הזמנות רכש ושריונים שעוד לא מומשו), כמו בדוח התקציב של SAP. בפועל נספרים רישומים בפועל (סוג ערך 99), חיובים פנימיים (תקורה, תקורת קמפיין, דמי תקשוב, העברה פנימית לשכר, שירותים פנימיים של האוניברסיטה, החזרי מילואים וטלפוניה) והוצאות שהועברו למענק ("העברת הוצאות"). הסבות מענקים בסוף השנה לא נספרות.</p>
   </details>
   <div class="actions" style="margin-top:24px">
-    <span class="hint" id="version">גרסת הדף: 2026-11-22 10:01 UTC · 4ed3b46</span>
+    <span class="hint" id="version">גרסת הדף: 2026-12-29 14:57 UTC · bdb9c2c</span>
     <span id="update-box" class="actions" hidden>
       <button type="button" id="update-check">בדיקת עדכון</button>
       <span class="hint" id="update-status" role="status"></span>
@@ -560,7 +569,7 @@ happens on the viewer's computer; no file is sent anywhere.
   const transaction = (date, description, amount, grant = "", item = "", fiscalYear = null, period = null,
                        currency = "", commitment = false) =>
     ({day: date, description, amount, grant, item, fiscalYear, period, currency, commitment, category: "",
-      sorted: false, paper: false});
+      sorted: false, paper: false, manual: false});
 
   // SAP funds management export: its columns, by title.
   const SAP_COLUMNS = {
@@ -685,8 +694,13 @@ happens on the viewer's computer; no file is sent anywhere.
       if (!t.grant || !t.currency) continue;
       currencies[t.grant] = [...new Set([...(currencies[t.grant] || []), t.currency])].sort();
     }
+    const start = template.year_start_month;
+    const byYear = {};  // the item's total in each budget year
+    for (const t of head) byYear[yearOf(t, start)] = (byYear[yearOf(t, start)] || 0) - t.amount;
     return {grants: [...new Set(transactions.map(t => t.grant).filter(Boolean))].sort(), currencies,
-            head: {count: head.length, total: 0 - head.reduce((sum, t) => sum + t.amount, 0) + 0}};
+            year: reportYear(transactions, null, start),
+            head: {count: head.length, total: 0 - head.reduce((sum, t) => sum + t.amount, 0) + 0, byYear,
+                   grants: [...new Set(head.map(t => t.grant).filter(Boolean))].sort()}};
   }
 
   /** Exports of one year as one list of transactions: the main one, and ones with the grants that aren't in
@@ -766,8 +780,10 @@ happens on the viewer's computer; no file is sent anywhere.
     const rows = new Set([...itemNames(template, "income"), ...itemNames(template, "expenses")]);
     const items = template.budget_items || {};
     const mapped = t => Object.prototype.hasOwnProperty.call(items, t.item);
-    const wrong = [...new Set(transactions.filter(t => mapped(t) && !rows.has(items[t.item]))
-      .map(t => items[t.item]))].sort();
+    const rules = template.item_grant_rows || [];
+    const ruled = t => rules.find(r => r.item === t.item && r.grants.includes(t.grant));
+    const wrong = [...new Set([...transactions.filter(t => mapped(t) && !rows.has(items[t.item]))
+      .map(t => items[t.item]), ...rules.map(r => r.row).filter(row => !rows.has(row))])].sort();
     if (wrong.length) throw new ReportError(`בתבנית, ב-budget_items, יש שורות שאין בטופס: ${wrong.join(", ")}`);
     const net = new Map(), actual = new Set();
     for (const t of transactions) {
@@ -783,6 +799,12 @@ happens on the viewer's computer; no file is sent anywhere.
     const nothing = item => !actual.has(item) && Math.abs(net.get(item)) < 0.005;
     for (const t of transactions) {
       if (t.paper) continue;
+      const rule = ruled(t);
+      if (rule) {  // the budget item in these grants goes to its own row
+        t.category = rule.row;
+        t.sorted = true;
+        continue;
+      }
       if (mapped(t)) {  // its budget item says which row, whatever the sign (a refund lowers it)
         t.category = items[t.item];
         t.sorted = true;
@@ -855,6 +877,7 @@ happens on the viewer's computer; no file is sent anywhere.
       this.unsorted = new Map();
       this.items = new Map();
       this.sources = new Map();
+      this.manual = new Map();  // what was moved by hand to or from each row (the typed supplement)
       this.itemNotes = itemNotes || {};
       const sources = new Set((itemSources || []).map(String));
       const add = (map, key, n) => map.set(key, (map.get(key) || 0) + n);
@@ -869,7 +892,8 @@ happens on the viewer's computer; no file is sent anywhere.
           add(this.sources.get(c), known ? sourceNames[known] : text, t.amount);
         }
         add(this.sums, c, t.amount);
-        add(this.counts, c, t.commitment || t.paper ? 0 : 1);  // the notes count actual postings
+        add(this.counts, c, t.commitment || t.paper || t.manual ? 0 : 1);
+        if (t.manual) add(this.manual, c, -t.amount);  // the notes count actual postings
         add(this.unsorted, c, t.sorted || t.commitment ? 0 : 1);
       }
     }
@@ -884,7 +908,10 @@ happens on the viewer's computer; no file is sent anywhere.
 
     note(name) {
       const count = this.counts.get(name) || 0;
-      if (!count) return "";
+      const moved = this.manual.get(name) || 0;
+      const manual = moved > 0 ? `כולל ${whole(moved)} שהוזנו כתוספת מתוך סעיף ${HEAD_ITEM}`
+        : moved < 0 ? `לא כולל ${whole(-moved)} שהוזנו כתוספת לראש המרכז` : "";
+      if (!count) return manual;
       let note = count === 1 ? "תנועה אחת" : `${count} תנועות`;
       const unsorted = this.unsorted.get(name) || 0;
       if (unsorted) note += count === 1 ? ", שלא סווגה" : `, מהן ${unsorted} שלא סווגו`;
@@ -897,7 +924,7 @@ happens on the viewer's computer; no file is sent anywhere.
         notes.push("מקורות: " + sources.sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
           .map(([source, sum]) => `${source} – ${whole(Math.abs(sum))}`).join("; "));
       }
-      return [note, ...notes].join("; ");
+      return [note, ...notes, ...(manual ? [manual] : [])].join("; ");
     }
   }
 
@@ -1149,6 +1176,7 @@ happens on the viewer's computer; no file is sent anywhere.
     if (!inYear.length) throw new ReportError(`אין בשנת התקציב ${year} תנועות של המענקים שנבחרו.`);
     requireOneCurrency(inYear);
     categorize(inYear, template);
+    applyHeadAmount(inYear, template, year);
     const present = new Set(inYear.map(t => t.grant));
     const swapped = replaced.filter(r => present.has(r.grant));
     const lines = [summaryTitle(template, String(year)), `שנת תקציב ${year}: ${yearDates(year, start)}`,
@@ -1184,10 +1212,12 @@ happens on the viewer's computer; no file is sent anywhere.
       source.set(year, list.map(p => p.name).join(" + "));
       replaced.push(...merged.replaced);
     }
-    const everything = [...byYear.values()].flat();
+    let everything = [...byYear.values()].flat();
     if (!everything.length) throw new ReportError("אין באף אחד מהקבצים תנועות של המענקים שנבחרו.");
     requireOneCurrency(everything);
     categorize(everything, template);
+    for (const [year, list] of byYear) applyHeadAmount(list, template, year);
+    everything = [...byYear.values()].flat();  // with the lines the typed supplement added
     const years = [...byYear.keys()].sort((a, b) => a - b);
     const present = new Set(everything.map(t => t.grant));
     const swapped = [...new Map(replaced.filter(r => present.has(r.grant)).map(r => [r.grant, r])).values()];
@@ -1312,8 +1342,64 @@ happens on the viewer's computer; no file is sent anywhere.
   /** The template with the center's name in the report's title. */
   /** Where 5000105 goes: to the head of the center's supplement when the center pays the principal
    * investigator one, otherwise to academic salaries (the template's). */
-  const withHeadSupplement = (template, paid) => paid
-    ? {...template, budget_items: {...template.budget_items, "5000105": "תוספת תפקיד לראש המרכז"}} : template;
+  const HEAD_ROW = "תוספת תפקיד לראש המרכז";
+  const HEAD_ITEM = "5000105";
+
+  /** The center's supplement to its head, as the page asks it. `setting` is true (all of 5000105 is the
+   * supplement), false (none), or {mode, ...}:
+   *  none: 5000105 is academic salary; all: all of it is the supplement; item: the supplement has its own
+   *  budget item (setting.item); grants: 5000105 is the supplement in setting.grants only; amount: of 5000105,
+   *  the supplement is the amount typed for each budget year (setting.amounts: {year: dollars}). */
+  function withHeadSupplement(template, setting) {
+    const s = setting === true ? {mode: "all"} : !setting ? {mode: "none"} : setting;
+    const items = row => ({...template, budget_items: {...template.budget_items, [s.item || HEAD_ITEM]: row}});
+    if (s.mode === "all") return items(HEAD_ROW);
+    if (s.mode === "item") {
+      if (!/^\d{4,}$/.test(String(s.item || "").trim())) {
+        throw new ReportError("בתוספת בסעיף נפרד צריך לכתוב את קוד הסעיף (ספרות בלבד, למשל 5000112).");
+      }
+      return items(HEAD_ROW);
+    }
+    if (s.mode === "grants") {
+      if (!(s.grants || []).length) throw new ReportError("בתוספת במענקים מסוימים צריך לסמן לפחות מענק אחד.");
+      return {...template, item_grant_rows: [...(template.item_grant_rows || []),
+                                             {item: HEAD_ITEM, grants: [...s.grants], row: HEAD_ROW}]};
+    }
+    if (s.mode === "amount") {
+      const amounts = {};
+      for (const [year, value] of Object.entries(s.amounts || {})) {
+        if (value === null || value === undefined || String(value).trim() === "") continue;  // empty: no supplement
+        const n = typeof value === "number" ? value : parseAmount(value);
+        if (n === null || n < 0) throw new ReportError(`סכום התוספת לשנת ${year} אינו מספר תקין.`);
+        if (n) amounts[year] = n;
+      }
+      return {...template, head_amounts: amounts};
+    }
+    return template;
+  }
+
+  /** The supplement as an amount typed for the year: that much of the item 5000105 moves from the row it's in
+   * (academic salary) to the supplement's row, as two lines that cancel each other, so the totals don't move
+   * and the transactions sheet shows it. */
+  function applyHeadAmount(transactions, template, year) {
+    const amount = (template.head_amounts || {})[year];
+    if (!amount) return;
+    const from = (template.budget_items || {})[HEAD_ITEM];
+    const pool = transactions.filter(t => t.item === HEAD_ITEM && t.category === from && !t.paper && !t.manual);
+    const total = -pool.reduce((sum, t) => sum + t.amount, 0);
+    if (amount > total + 0.005) {
+      throw new ReportError(`סכום התוספת לשנת ${year} (${whole(amount)}) גדול מסך סעיף ${HEAD_ITEM} בדוח ` +
+                            `(${whole(Math.max(total, 0))}).`);
+    }
+    const byGrant = new Map();
+    for (const t of pool) byGrant.set(t.grant, (byGrant.get(t.grant) || 0) - t.amount);
+    const grant = [...byGrant].sort((a, b) => b[1] - a[1])[0][0];  // the grant most of it is in
+    const day = {y: year + 1, m: 9, d: 30, key: (year + 1) * 10000 + 930};
+    const line = (category, value) => Object.assign(
+      transaction(day, `העברה בין שורות: תוספת לראש המרכז, סכום שהוזן (${whole(amount)}) מתוך סעיף ${HEAD_ITEM}`,
+                  value, grant, HEAD_ITEM, year, 12, "", false), {category, sorted: true, manual: true});
+    transactions.push(line(from, amount), line(HEAD_ROW, -amount));
+  }
 
   const withCenter = (template, center) => center && center.trim()
     ? {...template, organization: center.trim()} : template;
@@ -1453,6 +1539,7 @@ async function refreshGrants() {
       f.grants = found.grants;
       f.currencies = found.currencies;
       f.head = found.head;
+      f.year = found.year;
       f.error = "";
     } catch (e) {
       f.grants = [];
@@ -1499,19 +1586,85 @@ async function refreshGrants() {
     : files.length ? "לא נמצאה עמודת מענק בקובץ, הדוח יהיה על הכל." : "יופיעו כאן אחרי בחירת קובץ.";
 }
 
-// In a file with budget item 5000105 and the answer "no" to the head's supplement, remind what that means.
-function renderHeadWarning() {
-  const found = files.reduce((sum, f) => ({count: sum.count + ((f.head || {}).count || 0),
-                                           total: sum.total + ((f.head || {}).total || 0)}), {count: 0, total: 0});
-  const no = document.querySelector('input[name="head"]:checked').value === "no";
-  $("head-warning").hidden = !(no && found.count);
-  $("head-warning").textContent = `בקובץ יש סעיף 5000105 (${found.count === 1 ? "תנועה אחת" : found.count + " תנועות"}, ` +
-    `${money(Math.abs(found.total))}). כשהתשובה "לא", הוא נספר ב"שכר אקדמי". אם במרכז משולמת תוספת שכר לראש המרכז, ` +
-    `סמן "כן".`;
+// The supplement to the head of the center, in the way the center has it: kept for each center's name.
+const HEAD_HINTS = {
+  none: "סעיף 5000105 נספר בשורה \"שכר אקדמי\".",
+  all: "כל סעיף 5000105 נכנס לשורה \"תוספת תפקיד לראש המרכז\".",
+  grants: "סעיף 5000105 נכנס לשורת התוספת במענקים המסומנים, ובשאר המענקים הוא שכר אקדמי.",
+  amount: "הסכום שתכתוב לכל שנה עובר מ\"שכר אקדמי\" ל\"תוספת תפקיד לראש המרכז\". הסכומים הכוללים לא משתנים, והדוח מציג שורה שמראה את ההעברה.",
+  item: "הסעיף שתכתוב נכנס לשורת התוספת. סעיף 5000105 נשאר שכר אקדמי.",
+};
+let headSetting = {mode: "none", grants: [], amounts: {}, item: ""};
+const headKey = () => "headset:" + $("center").value.trim();
+
+function loadHead() {
+  let saved = null;
+  try { saved = JSON.parse(store.get(headKey())); } catch (e) { /* none saved */ }
+  if (!saved) saved = {mode: store.get("head:" + $("center").value.trim()) === "yes" ? "all" : "none"};  // the old yes/no
+  headSetting = {mode: "none", grants: [], amounts: {}, item: "", ...saved};
+  $("head-mode").value = headSetting.mode;
+  renderHead();
+}
+function saveHead() { store.set(headKey(), JSON.stringify(headSetting)); }
+
+/** The years of the files' reports: the one typed, or each file's own. */
+function headYears() {
+  const typed = $("year").value.trim();
+  if (mode() === "annual" && /^\d{4}$/.test(typed)) return [+typed];
+  return [...new Set(files.map(f => f.year).filter(Boolean))].sort();
 }
 
+function renderHead() {
+  const found = files.reduce((sum, f) => ({count: sum.count + ((f.head || {}).count || 0),
+                                           grants: new Set([...sum.grants, ...((f.head || {}).grants || [])])}),
+                             {count: 0, grants: new Set()});
+  const byYear = {};  // the item's total in each year, in the files
+  for (const f of files) for (const [y, v] of Object.entries((f.head || {}).byYear || {})) byYear[y] = (byYear[y] || 0) + v;
+  const m = headSetting.mode, detail = $("head-detail");
+  if (m === "grants") {
+    const all = [...new Set(files.flatMap(f => f.grants))].sort();
+    const grants = found.grants.size ? [...found.grants].sort() : all;
+    detail.innerHTML = grants.length ? `<div class="chips">${grants.map((g, i) => `<label class="chip"><input type="checkbox"
+      data-head-grant value="${esc(g)}" ${headSetting.grants.includes(g) ? "checked" : ""}> ${esc(g)}</label>`).join("")}</div>`
+      : `<span class="hint">המענקים יופיעו כאן אחרי בחירת קובץ.</span>`;
+  } else if (m === "amount") {
+    const years = headYears();
+    detail.innerHTML = years.length ? years.map(y => `<div class="amount-row"><label for="head-amount-${y}">שנת ${y}:</label>
+      <input type="text" id="head-amount-${y}" data-head-year="${y}" inputmode="decimal" placeholder="סכום בדולרים"
+        value="${esc(headSetting.amounts[y] ?? "")}">
+      <span class="hint">${byYear[y] !== undefined ? `סה"כ סעיף 5000105 בקבצים בשנה הזו: ${money(byYear[y])}` : ""}</span></div>`).join("")
+      : `<span class="hint">שנות הדוח יופיעו כאן אחרי בחירת קובץ.</span>`;
+  } else if (m === "item") {
+    detail.innerHTML = `<div class="amount-row"><label for="head-item">קוד הסעיף:</label>
+      <input type="text" id="head-item" inputmode="numeric" placeholder="למשל 5000112" value="${esc(headSetting.item || "")}"></div>`;
+  } else {
+    detail.innerHTML = "";
+  }
+  $("head-hint").textContent = HEAD_HINTS[m];
+  // With "no", a file that has 5000105 reminds what that means.
+  const warn = m === "none" && found.count;
+  $("head-warning").hidden = !warn;
+  if (warn) {
+    const total = Object.values(byYear).reduce((a, b) => a + b, 0);
+    $("head-warning").textContent = `בקובץ יש סעיף 5000105 (${found.count === 1 ? "תנועה אחת" : found.count + " תנועות"}, ` +
+      `${money(Math.abs(total))}), והוא נספר כעת ב"שכר אקדמי". אם במרכז משולמת תוספת שכר לראש המרכז, בחר למעלה איך.`;
+  }
+}
+
+$("head-mode").addEventListener("change", () => { headSetting.mode = $("head-mode").value; saveHead(); renderHead(); });
+$("head-detail").addEventListener("input", e => {
+  const t = e.target;
+  if (t.dataset.headYear) headSetting.amounts = {...headSetting.amounts, [t.dataset.headYear]: t.value.trim()};
+  else if (t.id === "head-item") headSetting.item = t.value.trim();
+  else if (t.dataset.headGrant !== undefined) {
+    headSetting.grants = [...document.querySelectorAll("[data-head-grant]:checked")].map(i => i.value);
+  }
+  saveHead();
+});
+$("year").addEventListener("input", () => { if (headSetting.mode === "amount") renderHead(); });
+
 function renderFiles() {
-  renderHeadWarning();
+  renderHead();
   const multi = mode() === "multi";
   $("choose").textContent = multi ? "הוספת קבצים מה-SAP…"
     : files.length ? "הוספת קובץ נוסף לאותה שנה…" : "בחירת קובץ מה-SAP…";
@@ -1549,15 +1702,8 @@ document.querySelectorAll('input[name="mode"]').forEach(r => r.addEventListener(
 
 $("center").value = store.get("center");
 
-// The head of the center's supplement, remembered for each center's name.
-const headKey = () => "head:" + $("center").value.trim();
-function loadHead() { $(store.get(headKey()) === "yes" ? "head-yes" : "head-no").checked = true; }
+$("center").addEventListener("change", () => { store.set("center", $("center").value.trim()); loadHead(); });
 loadHead();
-$("center").addEventListener("change", () => { store.set("center", $("center").value.trim()); loadHead(); renderHeadWarning(); });
-document.querySelectorAll('input[name="head"]').forEach(r => r.addEventListener("change", () => {
-  store.set(headKey(), document.querySelector('input[name="head"]:checked').value);
-  renderHeadWarning();
-}));
 
 // --- the report ---
 
@@ -1579,13 +1725,12 @@ async function make() {
     return showError("שנת התקציב צריכה להיות מספר, למשל 2025 (או להשאיר ריק).");
   }
   const center = $("center").value.trim();
-  const head = document.querySelector('input[name="head"]:checked').value === "yes";
-  const template = Report.withCenter(Report.withHeadSupplement({...Report.DEFAULT_TEMPLATE,
-    budget_items: {...Report.DEFAULT_TEMPLATE.budget_items, ...pageItems}}, head), center);
   const grants = new Set([...document.querySelectorAll("#grants input:checked")].map(i => i.value));
   $("make").disabled = true;
   $("status").textContent = "מפיק…";
   try {
+    const template = Report.withCenter(Report.withHeadSupplement({...Report.DEFAULT_TEMPLATE,
+      budget_items: {...Report.DEFAULT_TEMPLATE.budget_items, ...pageItems}}, headSetting), center);
     report = multi
       ? await Report.makeMultiyearReport(files, template, new Date(), grants.size ? grants : null)
       : await Report.makeReport(files[0].name, files[0].data, raw ? +raw : null, template, new Date(),
